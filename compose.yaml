@@ -1,0 +1,67 @@
+# "services" = the list of containers that make up our application.
+# Each name under it (web, db) is a service. Use 2 spaces for indentation, never tabs.
+services:
+
+  # ---------- Service 1: our Flask web app ----------
+  web:
+    # Build our own image using the Dockerfile in this folder ("." = current folder).
+    build: .
+
+    # Publish a port. Format is HOST:CONTAINER.
+    # Laptop port 5000 -> container port 5000. Open http://localhost:5000
+    ports:
+      - "5000:5000"
+
+    # Environment variables given to the container.
+    # app.py reads these with os.environ[...]
+    environment:
+      # IMPORTANT: "db" is the name of the other service below.
+      # Compose gives each service a hostname equal to its name,
+      # so web can reach the database at the address "db".
+      DB_HOST: db
+      DB_NAME: guestbook
+      DB_USER: appuser
+      DB_PASSWORD: secret123    # fine for class; use a .env file or secrets in real projects
+
+    # Control the start order.
+    depends_on:
+      db:
+        # Wait until db passes its healthcheck (is READY),
+        # not just started. Without this, web may start before Postgres
+        # is ready and fail to connect.
+        condition: service_healthy
+
+  # ---------- Service 2: the PostgreSQL database ----------
+  db:
+    # Use a ready-made image from Docker Hub (no build needed).
+    # We pin version 16 so everyone gets the same version.
+    image: postgres:16
+
+    # The Postgres image reads these variables on the FIRST start
+    # and creates this database, user and password for us.
+    # They must match the DB_* values in the web service.
+    environment:
+      POSTGRES_DB: guestbook
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: secret123
+
+    # Save database files in a named volume so data survives
+    # when the container is removed.
+    # Format: VOLUME_NAME:PATH_INSIDE_CONTAINER
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+    # A command Docker runs again and again to check if the service is healthy.
+    # No "ports" here on purpose: only web needs the database, over the
+    # private Compose network. This keeps the database hidden from outside.
+    healthcheck:
+      # pg_isready returns success when Postgres accepts connections.
+      test: ["CMD-SHELL", "pg_isready -U appuser -d guestbook"]
+      interval: 5s     # run the check every 5 seconds
+      timeout: 3s      # a check taking longer than 3 seconds counts as failed
+      retries: 5       # after 5 failed checks in a row, mark as unhealthy
+
+# Declare the named volume used above, so Compose creates and manages it.
+# "docker compose down" keeps it. "docker compose down -v" deletes it.
+volumes:
+  db_data:
